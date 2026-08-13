@@ -1,0 +1,26 @@
+{
+  "name": "Zephyr Development",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "remoteUser": "vscode",
+  "containerEnv": {
+    "ZEPHYR_WORKSPACE": "/workspaces/zephyrproject",
+    "ZEPHYR_SDK_TOOLCHAINS": "arm-zephyr-eabi riscv64-zephyr-elf x86_64-zephyr-elf"
+  },
+  "mounts": [
+    "source=zephyr-workspace,target=/workspaces/zephyrproject,type=volume"
+  ],
+  "postCreateCommand": "bash .devcontainer/setup-zephyr.sh",
+  "waitFor": "postCreateCommand",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-vscode.cmake-tools",
+        "ms-vscode.cpptools",
+        "ms-python.python"
+      ]
+    }
+  }
+}
