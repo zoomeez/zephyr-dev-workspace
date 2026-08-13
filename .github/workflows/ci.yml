@@ -1,0 +1,32 @@
+name: Devcontainer smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .devcontainer
+          file: .devcontainer/Dockerfile
+          load: true
+          tags: zephyr-dev-workspace:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: |
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            zephyr-dev-workspace:test \
+            west build -p always -b qemu_x86 -s app -d /tmp/build

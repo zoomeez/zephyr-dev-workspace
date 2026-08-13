@@ -1,33 +1,20 @@
-FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
+ARG ZEPHYR_BASE_IMAGE=ghcr.io/zoomeez/zephyr-dev-base:4.4.2
 
-ARG DEBIAN_FRONTEND=noninteractive
+FROM rust:1.96-bookworm AS runner-builder
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        ccache \
-        cmake \
-        device-tree-compiler \
-        dfu-util \
-        file \
-        gcc \
-        gdb \
-        git \
-        gperf \
-        libmagic1 \
-        libsdl2-dev \
-        make \
-        ninja-build \
-        python3-dev \
-        python3-tk \
-        python3-venv \
-        wget \
-        xz-utils \
-    && if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
-        apt-get install -y --no-install-recommends gcc-multilib g++-multilib; \
-    fi \
-    && python3 -m venv /opt/zephyr-venv \
-    && /opt/zephyr-venv/bin/pip install --no-cache-dir --upgrade pip west \
-    && chown -R vscode:vscode /opt/zephyr-venv \
-    && rm -rf /var/lib/apt/lists/*
+ARG REMOTE_ZEPHYR_RUNNER_REF=dfcf09e5667c31ad0f55aa43ad555b87bbf3048e
 
-ENV PATH="/opt/zephyr-venv/bin:${PATH}"
+RUN git clone https://github.com/zoomeez/remote-zephyr-runner.git /src/remote-zephyr-runner \
+    && cd /src/remote-zephyr-runner \
+    && git checkout --detach "${REMOTE_ZEPHYR_RUNNER_REF}" \
+    && cargo build --locked --release --bin zephyr-runner-client
+
+FROM ${ZEPHYR_BASE_IMAGE}
+
+COPY --from=runner-builder \
+    /src/remote-zephyr-runner/target/release/zephyr-runner-client \
+    /usr/local/bin/zephyr-runner-client
+
+USER vscode
+
+LABEL org.opencontainers.image.source="https://github.com/zoomeez/zephyr-dev-workspace"
