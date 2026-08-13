@@ -10,6 +10,7 @@ RUN apt-get update \
         dfu-util \
         file \
         gcc \
+        gdb \
         git \
         gperf \
         libmagic1 \
