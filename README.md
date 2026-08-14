@@ -1,34 +1,35 @@
 # Zephyr development workspace
 
-A thin application repository and devcontainer template built on the reusable [`zoomeez/zephyr-dev-base`](https://github.com/zoomeez/zephyr-dev-base) image. Firmware builds inside Linux; USB flashing runs on macOS through [`zoomeez/remote-zephyr-runner`](https://github.com/zoomeez/remote-zephyr-runner).
+A board-profiled Zephyr devcontainer whose complete Linux environment is built and tested in GitHub Actions. End users pull a published image; they do not run `west update`, install an SDK, compile the runner client, or build a container on their workstation.
 
 ```text
-macOS                                      Podman devcontainer
+GitHub Actions                                 macOS + Podman
 
-XIAO ESP32-C3                             application source (writable)
-      │                                             │
-      ▼                                             ▼
-zephyr-runner-host ◄──── authenticated TCP ─── zephyr-runner-client
-                                                    │
-                                                    ▼
-                                  /opt/zephyrproject (image layer)
-                                  /opt/zephyr-sdk-*  (image layer)
-                                                    │
-                                                    ▼
-                                  /workspaces/.build (writable volume)
+zephyr-workspace.json                         Zed opens repository
+        │                                             │
+        ▼                                             ▼
+board requirements resolver                   pull published workspace image
+        │                                             │
+        ├── West project allowlist                     ├── selected Zephyr modules
+        ├── SDK toolchain union                        ├── selected SDK toolchains
+        └── required blobs                             └── zephyr-runner-client
+        │                                             │
+        ▼                                             ▼
+multi-architecture GHCR image                 build firmware in container
+                                                      │
+                                                      ▼
+                                             flash through macOS host
 ```
 
-## Repository roles
+## Published environment
 
-The workflow is split into three independently versioned repositories:
+The devcontainer uses:
 
-| Repository | Responsibility | Typical update cadence |
-|---|---|---|
-| [`zephyr-dev-base`](https://github.com/zoomeez/zephyr-dev-base) | Zephyr, west modules, SDK, Python and system packages | Zephyr/SDK upgrades |
-| [`remote-zephyr-runner`](https://github.com/zoomeez/remote-zephyr-runner) | Generic authenticated host/client flashing bridge | New flash backends or protocol changes |
-| [`zephyr-dev-workspace`](https://github.com/zoomeez/zephyr-dev-workspace) | Thin devcontainer and application source | Application development |
+```text
+ghcr.io/zoomeez/zephyr-dev-workspace:4.4.2
+```
 
-The large Zephyr installation is an OCI image lower layer. Podman stores it once and reuses it across every project based on the same image digest. Project repositories contain only source and project-specific tooling.
+It is built for `linux/amd64` and `linux/arm64`. The current profile declares `xiao_esp32c3/esp32c3`, so the image contains the RISC-V Zephyr SDK toolchain, Espressif HAL and accepted Espressif blobs rather than every Zephyr architecture and vendor module.
 
 ## Prerequisites
 
@@ -37,12 +38,14 @@ The large Zephyr installation is an OCI image lower layer. Podman stores it once
 - Rust and `uv` on macOS for the host runner
 - A data-capable USB cable
 
+Set Zed's top-level `use_podman` setting to `true`.
+
 ## 1. Start the macOS flash host
 
 ```sh
 git clone https://github.com/zoomeez/remote-zephyr-runner.git
 cd remote-zephyr-runner
-cargo build --release --bin zephyr-runner-host
+cargo build --locked --release --bin zephyr-runner-host
 uv tool install esptool
 
 export ZEPHYR_RUNNER_TOKEN="$(openssl rand -hex 32)"
@@ -51,7 +54,7 @@ export ESPTOOL="$HOME/.local/bin/esptool"
   --esp-port /dev/cu.usbmodem2101
 ```
 
-Keep that terminal running. The token must also exist in the environment that launches Zed so the devcontainer receives it:
+Keep that terminal running. The token must also exist in the environment which starts Zed. Completely quit an existing Zed process before launching it from that shell environment.
 
 ```sh
 export ZEPHYR_RUNNER_TOKEN="the-token-created-above"
@@ -60,9 +63,17 @@ zed .
 
 Do not commit the token. The protocol is authenticated but not encrypted; keep port 8765 on trusted local networks.
 
-## 2. Open the devcontainer
+## 2. Open the published devcontainer
 
-With Podman selected as Zed's container engine, open this repository and attach using the Development Container action. The first build pulls the shared Zephyr image and builds the small Linux runner client. Later projects reuse the cached base layers.
+Open this repository in Zed and choose **Open in Container**. Zed pulls the published image named in `.devcontainer/devcontainer.json`; it does not build the workspace image locally.
+
+Inside the container:
+
+```sh
+west --version
+command -v zephyr-runner-client
+echo "$ZEPHYR_BASE"
+```
 
 The immutable installation is available at:
 
@@ -71,11 +82,9 @@ The immutable installation is available at:
 /opt/zephyr-sdk-1.0.1
 ```
 
-Application source stays in this repository. Build products and ccache use named writable volumes and do not pollute Git.
+Build products and ccache use named writable volumes.
 
 ## 3. Build and flash
-
-Inside the devcontainer:
 
 ```sh
 make build
@@ -83,30 +92,53 @@ make probe
 make flash
 ```
 
-Defaults target `xiao_esp32c3/esp32c3`. Override them per invocation:
+Defaults target `xiao_esp32c3/esp32c3`. The flash client reads the generated `runners.yaml`; it does not duplicate application addresses or flash geometry in this repository.
+
+## Declare multiple boards
+
+Edit `zephyr-workspace.json`:
+
+```json
+{
+  "schema": 1,
+  "boards": [
+    "xiao_esp32c3/esp32c3",
+    "nrf52840dk/nrf52840"
+  ],
+  "smoke_board": "xiao_esp32c3/esp32c3",
+  "extra": {
+    "toolchains": [],
+    "projects": [],
+    "blobs": []
+  }
+}
+```
+
+The resolver unions and deduplicates requirements. That example installs both `riscv64-zephyr-elf` and `arm-zephyr-eabi`, plus the Espressif and Nordic projects required by the catalog.
+
+Inspect the resolution without installing anything:
 
 ```sh
-make build BOARD=qemu_x86
-make run BOARD=qemu_x86
+python3 scripts/workspace_profile.py
+python3 -m unittest discover -s tests -v
 ```
 
-The flash client reads the generated `runners.yaml`; it does not duplicate the application address or flash geometry in this repository.
+If a board is not yet known, add its toolchains, West projects and blobs to `board-catalog.json`. Application-controlled optional dependencies belong in the `extra` lists because a board name alone cannot reveal features such as MCUboot, filesystems, TLS or an external module.
 
-## Create another application repository
+Push the configuration change and let GitHub Actions build and smoke-test both image architectures. Once the workflow succeeds, refresh the local tag before reopening Zed:
 
-Use this repository as a GitHub template or copy these paths:
-
-```text
-.devcontainer/
-app/
-Makefile
-.gitignore
+```sh
+podman pull ghcr.io/zoomeez/zephyr-dev-workspace:4.4.2
 ```
 
-Then update `PROJECT_NAME` and the default `BOARD` in `Makefile`. See [docs/architecture.md](docs/architecture.md) for layer ownership and [docs/upgrading.md](docs/upgrading.md) for coordinated version upgrades.
+Do not run `podman build` for the normal workflow.
 
-## Editing Zephyr itself
+## Repository roles
 
-The shared base is intentionally not a Zephyr development checkout. Container image lower layers are immutable, although a container can create private copy-on-write replacements in its writable overlay. Those replacements are not shared and disappear with the container.
+| Repository | Responsibility |
+|---|---|
+| [`zephyr-dev-base`](https://github.com/zoomeez/zephyr-dev-base) | Publishes the small pinned Zephyr core and the backwards-compatible full image |
+| [`remote-zephyr-runner`](https://github.com/zoomeez/remote-zephyr-runner) | Authenticated host/client firmware-flashing bridge |
+| [`zephyr-dev-workspace`](https://github.com/zoomeez/zephyr-dev-workspace) | Resolves boards and publishes the ready-to-run profile image |
 
-For Zephyr or module development, clone a writable west workspace and point `ZEPHYR_BASE` at it. Do not use container-overlay changes as source control.
+See [docs/architecture.md](docs/architecture.md) for ownership and caching boundaries and [docs/upgrading.md](docs/upgrading.md) for coordinated upgrades.

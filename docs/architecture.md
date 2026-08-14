@@ -1,14 +1,18 @@
 # Architecture
 
-## Ownership boundaries
+## Resolution and image ownership
 
 ```text
-zephyr-dev-base image
-    owns: operating-system packages, Zephyr, modules, SDK, Python environment
+zephyr-dev-base:core-4.4.2
+    owns: host packages, West, Python environment, pinned Zephyr repository
               │
               ▼
-zephyr-dev-workspace image
-    owns: remote runner client and project-specific tools
+zephyr-workspace.json + board-catalog.json
+    resolve: boards → toolchains + West projects + blobs
+              │
+              ▼
+zephyr-dev-workspace:4.4.2
+    owns: selected modules, selected SDK toolchains, blobs, runner client
               │
               ▼
 application container
@@ -19,21 +23,40 @@ application container
               └── volume: ccache
 ```
 
-The OCI image manifest refers to content-addressed compressed layers. Podman downloads a layer once per machine and mounts it as a read-only lower filesystem for every derived container. A container's writable upper layer records only additions, changes and whiteouts.
+The core image is intentionally incomplete. GitHub Actions resolves the committed workspace profile and supplies those deterministic values as build arguments to `Containerfile`. The published workspace image is complete and is the only image opened by end users.
 
-Named volumes are deliberately limited to mutable, disposable data. The old design stored the entire west workspace in a named volume, which made version identity implicit and prevented projects from sharing it as a verified image layer.
+## Why board requirements use a catalog
+
+A Zephyr board target reliably identifies its CPU architecture and vendor HAL, but it cannot describe every application dependency. Kconfig may activate networking, TLS, storage, bootloaders or external modules after the environment has already been provisioned.
+
+`board-catalog.json` therefore records reviewed minimum requirements for supported boards. `zephyr-workspace.json` provides explicit `extra` lists for application-specific dependencies. CI smoke-builds one declared board on both host architectures.
+
+The resolver rejects unknown boards, duplicate declarations and a smoke board outside the declared set. It emits sorted unions so identical inputs always produce identical build arguments.
+
+## West project filtering
+
+The resolver emits a deny-all filter followed by explicit project activations:
+
+```text
+-.*,+hal_espressif
+```
+
+West applies the last matching expression, leaving only catalogued and explicitly added projects active. The Zephyr manifest repository itself is already present in the core image.
 
 ## Why the runner is split
 
-The Linux client is ordinary project tooling and is built into the thin devcontainer image. The host daemon remains on macOS because USB discovery, VID/PID identity, native reset behavior and device drivers terminate there. The bridge transmits normalized Zephyr runner requests, not raw USB traffic or arbitrary shell commands.
+The Linux client is built into the published workspace image in CI. The host daemon remains on macOS because USB discovery, VID/PID identity, reset behavior and host drivers terminate there. The bridge transmits normalized Zephyr runner requests, not raw USB traffic or arbitrary shell commands.
+
+## Local storage
+
+Podman downloads the native architecture from the multi-architecture workspace manifest. Projects sharing that image reuse its immutable layers. Only build output and ccache are stored in named writable volumes; SDK and West installation never run during devcontainer creation.
+
+Layer reuse is local to one Podman machine. A second machine pulls the image independently from GHCR.
 
 ## Reproducibility
 
-- The base pins a Zephyr release and SDK version.
-- The thin image pins the remote runner to a Git commit.
-- Application builds record Zephyr runner metadata in `build/zephyr/runners.yaml`.
-- An application can pin the base image by digest for stronger supply-chain guarantees.
-
-## Storage scope
-
-Layer reuse is local to a Podman machine's image store. A second Podman machine must pull the image independently. GHCR is the distribution mechanism between machines and developers.
+- The core image pins Zephyr and West setup inputs.
+- The workspace image pins the SDK version and remote runner commit.
+- Board and additional requirements are committed JSON inputs.
+- Per-commit `sha-<revision>` image tags are published alongside the convenient numeric tag.
+- Application builds record runner metadata in `build/zephyr/runners.yaml`.

@@ -1,9 +1,6 @@
 {
   "name": "Zephyr Application Development",
-  "build": {
-    "dockerfile": "Dockerfile",
-    "context": "."
-  },
+  "image": "ghcr.io/zoomeez/zephyr-dev-workspace:4.4.2",
   "remoteUser": "vscode",
   "containerEnv": {
     "ZEPHYR_BASE": "/opt/zephyrproject/zephyr",

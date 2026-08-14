@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "boards": [
+    "xiao_esp32c3/esp32c3"
+  ],
+  "smoke_board": "xiao_esp32c3/esp32c3",
+  "extra": {
+    "toolchains": [],
+    "projects": [],
+    "blobs": []
+  }
+}
