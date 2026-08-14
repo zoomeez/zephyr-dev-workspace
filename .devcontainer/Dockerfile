@@ -2,7 +2,7 @@ ARG ZEPHYR_BASE_IMAGE=ghcr.io/zoomeez/zephyr-dev-base:4.4.2
 
 FROM rust:1.96-bookworm AS runner-builder
 
-ARG REMOTE_ZEPHYR_RUNNER_REF=f66fc8653784538b896126aaae38cec845df801d
+ARG REMOTE_ZEPHYR_RUNNER_REF=1b69f9dd38d08c6a98c7b529a022e29d9acf3e96
 
 RUN git clone https://github.com/zoomeez/remote-zephyr-runner.git /src/remote-zephyr-runner \
     && cd /src/remote-zephyr-runner \
